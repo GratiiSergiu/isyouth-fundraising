@@ -1190,6 +1190,10 @@
                 preview.src = image.url || 'https://placehold.co/160x100/1e293b/ffffff?text=Fotografie';
                 preview.alt = '';
                 preview.className = 'h-28 w-full rounded-lg border border-slate-800 bg-slate-950 object-cover';
+                preview.onerror = () => {
+                    preview.onerror = null;
+                    preview.src = 'https://placehold.co/160x100/1e293b/ffffff?text=Imagine+indisponibila';
+                };
 
                 const label = document.createElement('input');
                 label.type = 'text';
@@ -1573,7 +1577,11 @@
             document.getElementById('edit-image-file').value = '';
             projectImageFile = null;
             document.getElementById('edit-image-status').textContent = proj.image
-                ? 'Imaginea curentă este păstrată. Alege un fișier nou doar pentru înlocuire.'
+                ? (proj.image.includes('.imgix.net/')
+                    ? 'Imaginea veche Imgix nu mai este disponibilă din cauza creditelor epuizate. Selectează un fișier nou pentru înlocuire.'
+                    : proj.image.includes('github.io/')
+                        ? 'Imaginea curentă este publicată în GitHub și se afișează vizitatorilor.'
+                        : 'Imaginea curentă este păstrată. Alege un fișier nou doar pentru înlocuire.')
                 : 'Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.';
             document.getElementById('edit-gallery-enabled').checked = proj.galleryEnabled === true;
             document.getElementById('edit-gallery-image-file').value = '';
