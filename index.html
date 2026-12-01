@@ -15,6 +15,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
     <script src="firebase-config.js"></script>
     <script src="sheets-sync.js?v=20261118-1"></script>
     <script src="project-data.js?v=20261118-1"></script>
@@ -489,15 +490,17 @@
                 <p id="coming-soon-edit-help" class="hidden text-xs text-fuchsia-200">Propunerile Coming Soon nu au țintă și nu acceptă donații. Poți publica doar titlul, iar textele și imaginea le poți completa sau modifica oricând.</p>
 
                 <div>
-                    <label class="block text-xs font-bold text-slate-300 uppercase mb-1">URL Imagine Representativă</label>
-                    <input type="text" id="edit-image" placeholder="https://..." class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm focus:border-fuchsia-500 focus:outline-none">
+                    <label for="edit-image-file" class="block text-xs font-bold text-slate-300 uppercase mb-1">Imagine Representativă</label>
+                    <input type="file" id="edit-image-file" accept="image/jpeg,image/png,image/webp,image/gif" class="w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white">
+                    <input type="hidden" id="edit-image">
+                    <p id="edit-image-status" class="mt-2 text-xs text-slate-400">Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.</p>
                 </div>
 
                 <section id="project-gallery-editor" class="hidden rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-4" aria-labelledby="project-gallery-editor-title">
                     <div>
                         <h4 id="project-gallery-editor-title" class="text-sm font-bold text-indigo-200">Galerie foto pentru proiecte cu progres vizibil</h4>
-                        <p class="mt-1 text-xs leading-relaxed text-slate-400">Opțională pentru proiecte finalizate potrivite, precum reparații sau renovări. Adaugă cel mult 12 URL-uri HTTPS de pe un subdomeniu *.imgix.net. Galeria este publică atunci când este activată; publică doar fotografii pentru care ai permisiunea persoanelor fotografiate.</p>
-                        <p id="project-gallery-url-status" class="mt-2 text-xs text-amber-300" role="status">Imaginile sunt servite de Imgix; modificările galeriei se salvează în Firestore.</p>
+                        <p class="mt-1 text-xs leading-relaxed text-slate-400">Opțională pentru proiecte finalizate potrivite, precum reparații sau renovări. Încarcă cel mult 12 fotografii JPEG, PNG, WebP sau GIF, de maximum 10 MB fiecare. Galeria este publică atunci când este activată; publică doar fotografii pentru care ai permisiunea persoanelor fotografiate.</p>
+                        <p id="project-gallery-url-status" class="mt-2 text-xs text-amber-300" role="status">Imaginile sunt încărcate în Firebase Storage; modificările se salvează în Firestore.</p>
                     </div>
                     <label class="flex items-start gap-3 text-sm font-semibold text-white">
                         <input id="edit-gallery-enabled" type="checkbox" class="mt-0.5 accent-fuchsia-500">
@@ -505,10 +508,10 @@
                     </label>
                     <div id="project-gallery-existing" class="space-y-3"></div>
                     <div>
-                        <label for="edit-gallery-image-url" class="block text-xs font-bold uppercase text-slate-300">Adaugă URL de imagine Imgix</label>
+                        <label for="edit-gallery-image-file" class="block text-xs font-bold uppercase text-slate-300">Adaugă fotografie din calculator</label>
                         <div class="mt-2 flex flex-col gap-2 sm:flex-row">
-                            <input id="edit-gallery-image-url" type="url" placeholder="https://isyouth.imgix.net/proiect/fotografie.webp" class="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white">
-                            <button id="edit-gallery-add-url" type="button" class="rounded-lg border border-indigo-400/30 px-3 py-2 text-xs font-bold text-indigo-200">Adaugă imagine</button>
+                            <input id="edit-gallery-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="min-w-0 flex-1 text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white">
+                            <button id="edit-gallery-add-url" type="button" class="rounded-lg border border-indigo-400/30 px-3 py-2 text-xs font-bold text-indigo-200">Adaugă fotografia</button>
                         </div>
                     </div>
                 </section>
@@ -679,6 +682,7 @@
         let projectDetailsProjectId = null;
         let projectDetailsGalleryIndex = 0;
         let projectGalleryDraft = [];
+        let projectImageFile = null;
         let projectSaveInProgress = false;
         let donateModalReturnFocus = null;
         let modalScrollLockCount = 0;
@@ -694,6 +698,7 @@
         );
         let firebaseAuth = null;
         let firebaseDb = null;
+        let firebaseStorage = null;
 
         window.onload = async function() {
             if (hasFirebaseConfig) {
@@ -701,6 +706,7 @@
                     firebase.initializeApp(firebaseConfig);
                     firebaseAuth = firebase.auth();
                     firebaseDb = firebase.firestore();
+                    firebaseStorage = firebase.storage();
                     await loadSharedData();
                 } catch (error) {
                     console.error('Nu s-au putut încărca datele Firebase:', error);
@@ -729,6 +735,14 @@
             renderProjectGalleryEditor();
         });
         document.getElementById('edit-gallery-add-url').addEventListener('click', addGalleryImageUrl);
+        document.getElementById('edit-image-file').addEventListener('change', event => {
+            projectImageFile = event.target.files && event.target.files[0]
+                ? event.target.files[0]
+                : null;
+            document.getElementById('edit-image-status').textContent = projectImageFile
+                ? `Selectată: ${projectImageFile.name}`
+                : 'Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.';
+        });
 
         function loadLocalData() {
             const savedProjects = localStorage.getItem('isyouth_projects');
@@ -1160,13 +1174,10 @@
                 const row = document.createElement('div');
                 row.className = 'space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-3';
 
-                const url = document.createElement('input');
-                url.type = 'url';
-                url.value = image.url || '';
-                url.placeholder = 'https://subdomeniu.imgix.net/cale/imagine.webp';
-                url.setAttribute('aria-label', `URL Imgix pentru fotografia ${index + 1}`);
-                url.className = 'w-full min-w-0 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white';
-                url.addEventListener('input', () => { image.url = url.value; });
+                const preview = document.createElement('img');
+                preview.src = image.url || 'https://placehold.co/160x100/1e293b/ffffff?text=Fotografie';
+                preview.alt = '';
+                preview.className = 'h-28 w-full rounded-lg border border-slate-800 bg-slate-950 object-cover';
 
                 const label = document.createElement('input');
                 label.type = 'text';
@@ -1220,21 +1231,49 @@
                 const metadata = document.createElement('div');
                 metadata.className = 'grid grid-cols-1 gap-2 sm:grid-cols-[1fr_10rem_auto_auto_auto]';
                 metadata.append(label, date, moveEarlier, moveLater, remove);
-                row.append(url, metadata);
+                row.append(preview, metadata);
                 existingContainer.appendChild(row);
             });
         }
 
+        function validateImageFile(file) {
+            if (!file || typeof file.type !== 'string' ||
+                !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+                throw new TypeError('Alege o imagine JPEG, PNG, WebP sau GIF.');
+            }
+            if (file.size > 10 * 1024 * 1024) {
+                throw new RangeError('Imaginea trebuie să aibă cel mult 10 MB.');
+            }
+        }
+
+        async function uploadImageFile(file, projectId, folder) {
+            if (!firebaseStorage) {
+                throw new Error('Firebase Storage nu este configurat pentru această aplicație.');
+            }
+            validateImageFile(file);
+            const extension = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'img';
+            const storagePath = `${folder}/${projectId}/${crypto.randomUUID()}.${extension}`;
+            const reference = firebaseStorage.ref(storagePath);
+            await reference.put(file, { contentType: file.type });
+            const url = await reference.getDownloadURL();
+            return { url, storagePath };
+        }
+
         function addGalleryImageUrl() {
-            const input = document.getElementById('edit-gallery-image-url');
+            const input = document.getElementById('edit-gallery-image-file');
             try {
                 if (projectGalleryDraft.length >= window.ISYOUTH_GALLERY.maxGalleryImages) {
                     throw new RangeError('Galeria poate avea cel mult 12 fotografii.');
                 }
-                const url = window.ISYOUTH_GALLERY.validateImgixUrl(input.value);
+                const file = input.files && input.files[0];
+                if (!file) {
+                    throw new TypeError('Alege o fotografie din calculator.');
+                }
+                validateImageFile(file);
                 projectGalleryDraft.push({
                     id: crypto.randomUUID(),
-                    url,
+                    url: URL.createObjectURL(file),
+                    file,
                     label: '',
                     date: '',
                     order: projectGalleryDraft.length,
@@ -1485,6 +1524,7 @@
                 url: image && typeof image.url === 'string' ? image.url : '',
                 label: image && typeof image.label === 'string' ? image.label : '',
                 date: image && typeof image.date === 'string' ? image.date : '',
+                ...(image && typeof image.storagePath === 'string' ? { storagePath: image.storagePath } : {}),
                 ...(image && Number.isInteger(image.order) ? { order: image.order } : {})
             }))).map((image, order) => ({ ...image, order }));
             document.getElementById('edit-modal-title').innerText = "Editare Proiect: " + proj.title;
@@ -1496,8 +1536,13 @@
             document.getElementById('edit-category').value = proj.category || 'General';
             document.getElementById('edit-status').value = proj.status;
             document.getElementById('edit-image').value = proj.image;
+            document.getElementById('edit-image-file').value = '';
+            projectImageFile = null;
+            document.getElementById('edit-image-status').textContent = proj.image
+                ? 'Imaginea curentă este păstrată. Alege un fișier nou doar pentru înlocuire.'
+                : 'Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.';
             document.getElementById('edit-gallery-enabled').checked = proj.galleryEnabled === true;
-            document.getElementById('edit-gallery-image-url').value = '';
+            document.getElementById('edit-gallery-image-file').value = '';
             updateProjectFormForStatus();
             renderProjectGalleryEditor();
 
@@ -1516,8 +1561,11 @@
             document.getElementById('edit-status').value = status;
             document.getElementById('edit-image').value = status === 'comingSoon'
                 ? ''
-                : 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=600&q=80';
-            document.getElementById('edit-gallery-image-url').value = '';
+                : '';
+            document.getElementById('edit-image-file').value = '';
+            projectImageFile = null;
+            document.getElementById('edit-image-status').textContent = 'Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.';
+            document.getElementById('edit-gallery-image-file').value = '';
             updateProjectFormForStatus();
             renderProjectGalleryEditor();
 
@@ -1574,7 +1622,7 @@
             const status = document.getElementById('edit-status').value;
             const comingSoon = status === 'comingSoon';
             const category = comingSoon ? 'Coming Soon' : document.getElementById('edit-category').value;
-            const image = document.getElementById('edit-image').value;
+            let image = document.getElementById('edit-image').value;
 
             if (!title) {
                 showToast("Adaugă un titlu pentru proiect.");
@@ -1587,6 +1635,26 @@
 
             const existingIndex = projects.findIndex(p => p.id === id);
             const existingProject = existingIndex === -1 ? null : projects[existingIndex];
+            try {
+                if (projectImageFile) {
+                    const uploaded = await uploadImageFile(projectImageFile, id.replace(/^new_/, ''), 'project-images');
+                    image = uploaded.url;
+                }
+                if (status === 'completed') {
+                    for (let i = 0; i < projectGalleryDraft.length; i++) {
+                        const photo = projectGalleryDraft[i];
+                        if (photo.file) {
+                            const uploaded = await uploadImageFile(photo.file, id.replace(/^new_/, ''), 'project-galleries');
+                            photo.url = uploaded.url;
+                            photo.storagePath = uploaded.storagePath;
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('Încărcarea imaginii a eșuat:', error);
+                showToast(error.message || 'Imaginea nu a putut fi încărcată.');
+                return;
+            }
             const target = comingSoon
                 ? (existingProject && Number.isFinite(existingProject.target) ? existingProject.target : 0)
                 : Number(document.getElementById('edit-target').value);
@@ -1634,6 +1702,8 @@
 
             if (await saveState()) {
                 projectGalleryDraft = [];
+                projectImageFile = null;
+                document.getElementById('edit-image-file').value = '';
                 closeEditModal();
                 showToast("Proiect salvat cu succes!");
             }
