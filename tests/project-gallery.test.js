@@ -8,6 +8,7 @@ const {
     moveGalleryImage,
     normalizeGallery,
     sortGalleryChronologically,
+    validateProjectImageUrl,
     validateImgixUrl
 } = require('../project-gallery.js');
 
@@ -32,9 +33,24 @@ test('accepts only HTTPS image URLs on Imgix subdomains', () => {
     assert.throws(() => validateImgixUrl('https://isyouth.imgix.net:8443/photo.webp'), /\*\.imgix\.net/);
 });
 
+test('accepts Firebase Storage URLs for uploaded gallery photos', () => {
+    assert.equal(
+        validateProjectImageUrl('https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media'),
+        'https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media'
+    );
+    assert.equal(
+        validateProjectImageUrl('https://example.firebasestorage.app/project/photo.webp'),
+        'https://example.firebasestorage.app/project/photo.webp'
+    );
+    assert.throws(() => validateProjectImageUrl('https://outside.example/photo.webp'), /Firebase Storage/);
+});
+
 test('normalizes optional labels and dates while enforcing gallery shape', () => {
     assert.deepEqual(normalizeGallery([image]), [image]);
-    assert.deepEqual(normalizeGallery([{ ...image, storagePath: 'project-galleries/legacy/photo.webp' }]), [image]);
+    assert.deepEqual(normalizeGallery([{ ...image, storagePath: 'project-galleries/legacy/photo.webp' }]), [{
+        ...image,
+        storagePath: 'project-galleries/legacy/photo.webp'
+    }]);
     assert.deepEqual(normalizeGallery([{ ...image, label: undefined, date: undefined }]), [{
         ...image,
         label: '',
@@ -43,11 +59,11 @@ test('normalizes optional labels and dates while enforcing gallery shape', () =>
     }]);
     assert.throws(() => normalizeGallery([{ ...image, date: '2026-02-30' }]), /data.*invalidă/i);
     assert.throws(() => normalizeGallery([{ ...image, order: maxGalleryImages }]), /ordinea.*invalidă/i);
-    assert.throws(() => normalizeGallery([{ ...image, url: 'https://outside.example/photo.webp' }]), /imgix.net/);
-    assert.throws(() => normalizeGallery([{
+    assert.throws(() => normalizeGallery([{ ...image, url: 'https://outside.example/photo.webp' }]), /Imgix.*Firebase Storage/i);
+    assert.deepEqual(normalizeGallery([{
         ...image,
-        url: 'https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp'
-    }]), /imgix.net/);
+        url: 'https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media'
+    }])[0].url, 'https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media');
     assert.throws(() => normalizeGallery(Array(maxGalleryImages + 1).fill(image)), /12/);
 });
 

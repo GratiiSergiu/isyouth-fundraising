@@ -30,6 +30,36 @@
         return url.href;
     }
 
+    function validateProjectImageUrl(value) {
+        if (typeof value !== 'string' || !value.trim()) {
+            throw new TypeError('Adaugă o imagine validă.');
+        }
+
+        let url;
+        try {
+            url = new URL(value.trim());
+        } catch {
+            throw new TypeError('Adresa imaginii este invalidă.');
+        }
+
+        if (url.protocol !== 'https:' ||
+            url.username ||
+            url.password ||
+            url.port ||
+            url.pathname === '/') {
+            throw new TypeError('Adresa imaginii trebuie să fie HTTPS.');
+        }
+
+        const isImgix = url.hostname.endsWith('.imgix.net') && url.hostname !== 'imgix.net';
+        const isFirebaseStorage = url.hostname === 'firebasestorage.googleapis.com' ||
+            url.hostname === 'storage.googleapis.com' ||
+            url.hostname.endsWith('.firebasestorage.app');
+        if (!isImgix && !isFirebaseStorage) {
+            throw new TypeError('Adresa imaginii trebuie să fie Imgix sau Firebase Storage.');
+        }
+        return url.href;
+    }
+
     function normalizeGallery(gallery) {
         if (!Array.isArray(gallery) || gallery.length > maxGalleryImages) {
             throw new TypeError('Galeria trebuie să conțină cel mult 12 fotografii.');
@@ -44,9 +74,9 @@
 
             let url;
             try {
-                url = validateImgixUrl(image.url);
+                url = validateProjectImageUrl(image.url);
             } catch {
-                throw new TypeError(`Adresa fotografiei ${index + 1} trebuie să fie un URL HTTPS valid de pe *.imgix.net.`);
+                throw new TypeError(`Adresa fotografiei ${index + 1} trebuie să fie un URL HTTPS valid Imgix sau Firebase Storage.`);
             }
 
             const label = image.label === undefined ? '' : image.label;
@@ -63,6 +93,9 @@
                 url,
                 label,
                 date,
+                ...(typeof image.storagePath === 'string' && image.storagePath.trim()
+                    ? { storagePath: image.storagePath.trim() }
+                    : {}),
                 ...(image.order === undefined ? {} : { order: image.order })
             };
         });
@@ -128,6 +161,7 @@
     return {
         maxGalleryImages,
         validateImgixUrl,
+        validateProjectImageUrl,
         normalizeGallery,
         canShowGallery,
         sortGalleryChronologically,
