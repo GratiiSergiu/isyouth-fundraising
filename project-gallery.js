@@ -51,13 +51,43 @@
         }
 
         const isImgix = url.hostname.endsWith('.imgix.net') && url.hostname !== 'imgix.net';
-        const isFirebaseStorage = url.hostname === 'firebasestorage.googleapis.com' ||
-            url.hostname === 'storage.googleapis.com' ||
-            url.hostname.endsWith('.firebasestorage.app');
-        if (!isImgix && !isFirebaseStorage) {
-            throw new TypeError('Adresa imaginii trebuie să fie Imgix sau Firebase Storage.');
+        const isGitHubPages = url.hostname === 'gratiisergiu.github.io' &&
+            url.pathname.startsWith('/isyouth-fundraising/assets/');
+        const isGitHubRaw = url.hostname === 'raw.githubusercontent.com' ||
+            url.hostname === 'github.com';
+        if (!isImgix && !isGitHubPages && !isGitHubRaw) {
+            throw new TypeError('Adresa imaginii trebuie să fie Imgix sau o imagine publică GitHub.');
         }
         return url.href;
+    }
+
+    function validateUploadFile(file) {
+        if (!file || typeof file.type !== 'string' ||
+            !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+            throw new TypeError('Alege o imagine JPEG, PNG, WebP sau GIF.');
+        }
+        if (!Number.isFinite(file.size) || file.size > 10 * 1024 * 1024) {
+            throw new RangeError('Imaginea trebuie să aibă cel mult 10 MB.');
+        }
+    }
+
+    function buildGitHubContentsUrl(owner, repo, repositoryPath) {
+        if (typeof owner !== 'string' || !owner.trim() ||
+            typeof repo !== 'string' || !repo.trim() ||
+            typeof repositoryPath !== 'string' || !repositoryPath.trim()) {
+            throw new TypeError('Informațiile repository-ului și calea imaginii sunt invalide.');
+        }
+        const encodedPath = repositoryPath.split('/').map(encodeURIComponent).join('/');
+        return `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`;
+    }
+
+    function buildGitHubPagesUrl(owner, repo, repositoryPath) {
+        if (typeof owner !== 'string' || !owner.trim() ||
+            typeof repo !== 'string' || !repo.trim() ||
+            typeof repositoryPath !== 'string' || !repositoryPath.trim()) {
+            throw new TypeError('Informațiile repository-ului și calea imaginii sunt invalide.');
+        }
+        return `https://${encodeURIComponent(owner.toLowerCase())}.github.io/${encodeURIComponent(repo)}/${repositoryPath}`;
     }
 
     function normalizeGallery(gallery) {
@@ -76,7 +106,7 @@
             try {
                 url = validateProjectImageUrl(image.url);
             } catch {
-                throw new TypeError(`Adresa fotografiei ${index + 1} trebuie să fie un URL HTTPS valid Imgix sau Firebase Storage.`);
+                throw new TypeError(`Adresa fotografiei ${index + 1} trebuie să fie un URL HTTPS valid Imgix sau GitHub.`);
             }
 
             const label = image.label === undefined ? '' : image.label;
@@ -162,6 +192,9 @@
         maxGalleryImages,
         validateImgixUrl,
         validateProjectImageUrl,
+        validateUploadFile,
+        buildGitHubContentsUrl,
+        buildGitHubPagesUrl,
         normalizeGallery,
         canShowGallery,
         sortGalleryChronologically,
