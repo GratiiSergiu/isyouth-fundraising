@@ -9,7 +9,10 @@ const {
     normalizeGallery,
     sortGalleryChronologically,
     validateProjectImageUrl,
-    validateImgixUrl
+    validateImgixUrl,
+    validateUploadFile,
+    buildGitHubContentsUrl,
+    buildGitHubPagesUrl
 } = require('../project-gallery.js');
 
 const image = {
@@ -33,16 +36,30 @@ test('accepts only HTTPS image URLs on Imgix subdomains', () => {
     assert.throws(() => validateImgixUrl('https://isyouth.imgix.net:8443/photo.webp'), /\*\.imgix\.net/);
 });
 
-test('accepts Firebase Storage URLs for uploaded gallery photos', () => {
+test('accepts GitHub Pages URLs for uploaded gallery photos', () => {
     assert.equal(
-        validateProjectImageUrl('https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media'),
-        'https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media'
+        validateProjectImageUrl('https://gratiisergiu.github.io/isyouth-fundraising/assets/project-galleries/a/photo.webp'),
+        'https://gratiisergiu.github.io/isyouth-fundraising/assets/project-galleries/a/photo.webp'
     );
     assert.equal(
-        validateProjectImageUrl('https://example.firebasestorage.app/project/photo.webp'),
-        'https://example.firebasestorage.app/project/photo.webp'
+        validateProjectImageUrl('https://raw.githubusercontent.com/GratiiSergiu/isyouth-fundraising/main/assets/project/photo.webp'),
+        'https://raw.githubusercontent.com/GratiiSergiu/isyouth-fundraising/main/assets/project/photo.webp'
     );
-    assert.throws(() => validateProjectImageUrl('https://outside.example/photo.webp'), /Firebase Storage/);
+    assert.throws(() => validateProjectImageUrl('https://outside.example/photo.webp'), /GitHub/);
+});
+
+test('validates local uploads and builds public GitHub asset URLs', () => {
+    assert.doesNotThrow(() => validateUploadFile({ type: 'image/png', size: 1024 }));
+    assert.throws(() => validateUploadFile({ type: 'text/plain', size: 1024 }), /JPEG.*PNG.*WebP.*GIF/);
+    assert.throws(() => validateUploadFile({ type: 'image/png', size: 11 * 1024 * 1024 }), /10 MB/);
+    assert.equal(
+        buildGitHubContentsUrl('GratiiSergiu', 'isyouth-fundraising', 'assets/project-images/a/photo 1.webp'),
+        'https://api.github.com/repos/GratiiSergiu/isyouth-fundraising/contents/assets/project-images/a/photo%201.webp'
+    );
+    assert.equal(
+        buildGitHubPagesUrl('GratiiSergiu', 'isyouth-fundraising', 'assets/project-images/a/photo.webp'),
+        'https://gratiisergiu.github.io/isyouth-fundraising/assets/project-images/a/photo.webp'
+    );
 });
 
 test('normalizes optional labels and dates while enforcing gallery shape', () => {
@@ -59,11 +76,11 @@ test('normalizes optional labels and dates while enforcing gallery shape', () =>
     }]);
     assert.throws(() => normalizeGallery([{ ...image, date: '2026-02-30' }]), /data.*invalidă/i);
     assert.throws(() => normalizeGallery([{ ...image, order: maxGalleryImages }]), /ordinea.*invalidă/i);
-    assert.throws(() => normalizeGallery([{ ...image, url: 'https://outside.example/photo.webp' }]), /Imgix.*Firebase Storage/i);
+    assert.throws(() => normalizeGallery([{ ...image, url: 'https://outside.example/photo.webp' }]), /Imgix.*GitHub/i);
     assert.deepEqual(normalizeGallery([{
         ...image,
-        url: 'https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media'
-    }])[0].url, 'https://firebasestorage.googleapis.com/v0/b/example/o/photo.webp?alt=media');
+        url: 'https://gratiisergiu.github.io/isyouth-fundraising/assets/project-galleries/a/photo.webp'
+    }])[0].url, 'https://gratiisergiu.github.io/isyouth-fundraising/assets/project-galleries/a/photo.webp');
     assert.throws(() => normalizeGallery(Array(maxGalleryImages + 1).fill(image)), /12/);
 });
 

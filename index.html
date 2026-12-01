@@ -15,7 +15,6 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
     <script src="firebase-config.js"></script>
     <script src="sheets-sync.js?v=20261118-1"></script>
     <script src="project-data.js?v=20261118-1"></script>
@@ -496,11 +495,17 @@
                     <p id="edit-image-status" class="mt-2 text-xs text-slate-400">Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.</p>
                 </div>
 
+                <div class="rounded-xl border border-slate-800 bg-slate-950 p-3">
+                    <label for="github-upload-token" class="block text-xs font-bold text-slate-300 uppercase mb-1">Fine-grained GitHub PAT pentru încărcări</label>
+                    <input type="password" id="github-upload-token" autocomplete="off" placeholder="github_pat_..." class="w-full px-3 py-2 rounded-lg border border-slate-800 bg-slate-900 text-xs text-white">
+                    <p class="mt-2 text-xs text-slate-400">Tokenul este folosit doar în această sesiune și trebuie să aibă permisiunea Contents: Read and write pentru repository-ul public. Pozele sunt publicate în repository și sunt vizibile tuturor vizitatorilor. Nu este salvat în Firestore sau în cod.</p>
+                </div>
+
                 <section id="project-gallery-editor" class="hidden rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-4" aria-labelledby="project-gallery-editor-title">
                     <div>
                         <h4 id="project-gallery-editor-title" class="text-sm font-bold text-indigo-200">Galerie foto pentru proiecte cu progres vizibil</h4>
                         <p class="mt-1 text-xs leading-relaxed text-slate-400">Opțională pentru proiecte finalizate potrivite, precum reparații sau renovări. Încarcă cel mult 12 fotografii JPEG, PNG, WebP sau GIF, de maximum 10 MB fiecare. Galeria este publică atunci când este activată; publică doar fotografii pentru care ai permisiunea persoanelor fotografiate.</p>
-                        <p id="project-gallery-url-status" class="mt-2 text-xs text-amber-300" role="status">Imaginile sunt încărcate în Firebase Storage; modificările se salvează în Firestore.</p>
+                        <p id="project-gallery-url-status" class="mt-2 text-xs text-amber-300" role="status">Imaginile sunt încărcate în repository-ul GitHub și devin publice prin GitHub Pages.</p>
                     </div>
                     <label class="flex items-start gap-3 text-sm font-semibold text-white">
                         <input id="edit-gallery-enabled" type="checkbox" class="mt-0.5 accent-fuchsia-500">
@@ -698,7 +703,7 @@
         );
         let firebaseAuth = null;
         let firebaseDb = null;
-        let firebaseStorage = null;
+        let githubUploadToken = sessionStorage.getItem('isyouth_github_upload_token') || '';
 
         window.onload = async function() {
             if (hasFirebaseConfig) {
@@ -706,7 +711,6 @@
                     firebase.initializeApp(firebaseConfig);
                     firebaseAuth = firebase.auth();
                     firebaseDb = firebase.firestore();
-                    firebaseStorage = firebase.storage();
                     await loadSharedData();
                 } catch (error) {
                     console.error('Nu s-au putut încărca datele Firebase:', error);
@@ -742,6 +746,14 @@
             document.getElementById('edit-image-status').textContent = projectImageFile
                 ? `Selectată: ${projectImageFile.name}`
                 : 'Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.';
+        });
+        document.getElementById('github-upload-token').addEventListener('input', event => {
+            githubUploadToken = event.target.value.trim();
+            if (githubUploadToken) {
+                sessionStorage.setItem('isyouth_github_upload_token', githubUploadToken);
+            } else {
+                sessionStorage.removeItem('isyouth_github_upload_token');
+            }
         });
 
         function loadLocalData() {
@@ -1237,26 +1249,48 @@
         }
 
         function validateImageFile(file) {
-            if (!file || typeof file.type !== 'string' ||
-                !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
-                throw new TypeError('Alege o imagine JPEG, PNG, WebP sau GIF.');
-            }
-            if (file.size > 10 * 1024 * 1024) {
-                throw new RangeError('Imaginea trebuie să aibă cel mult 10 MB.');
-            }
+            window.ISYOUTH_GALLERY.validateUploadFile(file);
         }
 
         async function uploadImageFile(file, projectId, folder) {
-            if (!firebaseStorage) {
-                throw new Error('Firebase Storage nu este configurat pentru această aplicație.');
+            if (!githubUploadToken) {
+                throw new Error('Introdu Fine-grained GitHub PAT în câmpul dedicat înainte de încărcare.');
             }
             validateImageFile(file);
             const extension = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'img';
-            const storagePath = `${folder}/${projectId}/${crypto.randomUUID()}.${extension}`;
-            const reference = firebaseStorage.ref(storagePath);
-            await reference.put(file, { contentType: file.type });
-            const url = await reference.getDownloadURL();
-            return { url, storagePath };
+            const repositoryPath = `assets/${folder}/${projectId}/${crypto.randomUUID()}.${extension}`;
+            const bytes = await file.arrayBuffer();
+            const chunkSize = 0x8000;
+            let binary = '';
+            const bytesView = new Uint8Array(bytes);
+            for (let offset = 0; offset < bytesView.length; offset += chunkSize) {
+                binary += String.fromCharCode(...bytesView.subarray(offset, offset + chunkSize));
+            }
+            const content = btoa(binary);
+            const response = await fetch(
+                window.ISYOUTH_GALLERY.buildGitHubContentsUrl('GratiiSergiu', 'isyouth-fundraising', repositoryPath),
+                {
+                method: 'PUT',
+                headers: {
+                    'Accept': 'application/vnd.github+json',
+                    'Authorization': `Bearer ${githubUploadToken}`,
+                    'X-GitHub-Api-Version': '2022-11-28',
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    message: `Upload project image ${repositoryPath}`,
+                    content,
+                    branch: 'main'
+                })
+                }
+            );
+            if (!response.ok) {
+                const payload = await response.json().catch(() => ({}));
+                throw new Error(payload.message || `Încărcarea în GitHub a eșuat (${response.status}).`);
+            }
+            await response.json();
+            const url = window.ISYOUTH_GALLERY.buildGitHubPagesUrl('GratiiSergiu', 'isyouth-fundraising', repositoryPath);
+            return { url, storagePath: repositoryPath };
         }
 
         function addGalleryImageUrl() {
@@ -1543,6 +1577,7 @@
                 : 'Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.';
             document.getElementById('edit-gallery-enabled').checked = proj.galleryEnabled === true;
             document.getElementById('edit-gallery-image-file').value = '';
+            document.getElementById('github-upload-token').value = githubUploadToken;
             updateProjectFormForStatus();
             renderProjectGalleryEditor();
 
@@ -1566,6 +1601,7 @@
             projectImageFile = null;
             document.getElementById('edit-image-status').textContent = 'Alege o imagine JPEG, PNG, WebP sau GIF, maxim 10 MB.';
             document.getElementById('edit-gallery-image-file').value = '';
+            document.getElementById('github-upload-token').value = githubUploadToken;
             updateProjectFormForStatus();
             renderProjectGalleryEditor();
 
